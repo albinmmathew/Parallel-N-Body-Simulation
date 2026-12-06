@@ -264,8 +264,11 @@
             renderer.setSize(window.innerWidth, window.innerHeight);
         });
 
+        const grid = new THREE.GridHelper(3.0, 16, 0x1e293b, 0x0f172a);
+        scene.add(grid);
+
         let geometry = new THREE.BufferGeometry();
-        let material = new THREE.PointsMaterial({ size: 0.025, vertexColors: true });
+        let material = new THREE.PointsMaterial({ size: 0.035, vertexColors: true });
         let points = new THREE.Points(geometry, material);
         scene.add(points);
 

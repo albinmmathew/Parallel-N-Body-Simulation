@@ -151,7 +151,7 @@ class WebSocketConn:
 class SimulationCoordinator:
     """Manages N-Body state, partitions work across connected devices, and tracks speedup."""
 
-    def __init__(self, n: int = 2000, dt: float = 10.0, seed: int = 42):
+    def __init__(self, n: int = 2000, dt: float = 1.0, seed: int = 42):
         self.n = n
         self.dt = dt
         self.seed = seed
@@ -194,19 +194,32 @@ class SimulationCoordinator:
         self.vz = [0.0] * n
         self.mass = [0.0] * n
 
-        # Initialize a rotating galaxy-like disk for clear 3D visualization
-        for i in range(n):
-            radius = rng.uniform(5.0e4, 1.0e6)
+        # Initialize a gravitationally bound rotating galaxy around a massive core
+        g_const = 6.67430e-11
+        core_mass = 5.0e24
+
+        # Body 0: central massive core
+        self.x[0] = 0.0
+        self.y[0] = 0.0
+        self.z[0] = 0.0
+        self.vx[0] = 0.0
+        self.vy[0] = 0.0
+        self.vz[0] = 0.0
+        self.mass[0] = core_mass
+
+        for i in range(1, n):
+            radius = rng.uniform(1.0e5, 9.0e5)
             theta = rng.uniform(0.0, 2.0 * math.pi)
-            phi = rng.uniform(-0.25, 0.25)
+            phi = rng.uniform(-0.18, 0.18)
             self.x[i] = radius * math.cos(theta) * math.cos(phi)
             self.y[i] = radius * math.sin(theta) * math.cos(phi)
             self.z[i] = radius * math.sin(phi)
-            speed = rng.uniform(40.0, 120.0)
-            self.vx[i] = -speed * math.sin(theta)
-            self.vy[i] = speed * math.cos(theta)
-            self.vz[i] = rng.uniform(-15.0, 15.0)
-            self.mass[i] = rng.uniform(1.0e20, 1.0e24)
+            # Circular orbital speed v = sqrt(G * M_core / r)
+            v_orbit = math.sqrt((g_const * core_mass) / radius) * rng.uniform(0.92, 1.05)
+            self.vx[i] = -v_orbit * math.sin(theta)
+            self.vy[i] = v_orbit * math.cos(theta)
+            self.vz[i] = rng.uniform(-0.05, 0.05) * v_orbit
+            self.mass[i] = rng.uniform(1.0e18, 1.0e20)
 
     def compute_partitions(self) -> List[Tuple[int, int, int]]:
         node_ids = sorted(self.nodes.keys())
@@ -529,7 +542,7 @@ def main() -> None:
     parser.add_argument("--host", type=str, default="0.0.0.0", help="Bind address")
     parser.add_argument("--port", type=int, default=8000, help="HTTP/WebSocket port")
     parser.add_argument("--bodies", type=int, default=2000, help="Initial number of bodies")
-    parser.add_argument("--dt", type=float, default=10.0, help="Time step")
+    parser.add_argument("--dt", type=float, default=1.0, help="Time step")
     args = parser.parse_args()
 
     try:

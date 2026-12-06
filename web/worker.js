@@ -2,7 +2,7 @@
 // updates for this device's assigned slice [start, end).
 
 const G_CONST = 6.67430e-11;
-const SOFTENING_SQ = 1e-10;
+const SOFTENING_SQ = 1e8;
 
 self.onmessage = function (e) {
     const { step, n, start, end, dt, buffer } = e.data;
