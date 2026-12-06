@@ -1,13 +1,16 @@
-// Web Worker: computes O(N^2) gravitational forces and Symplectic Euler
-// updates for this device's assigned slice [start, end).
+// Web Worker: owns the WebSocket connection (unthrottled even in background tabs)
+// and computes O(N^2) gravitational forces for [start, end).
 
 const G_CONST = 6.67430e-11;
 const SOFTENING_SQ = 1e8;
 
-self.onmessage = function (e) {
-    const { step, n, start, end, dt, buffer } = e.data;
+let ws = null;
+let pendingMeta = null;
+
+function computeStep(meta, buf) {
+    const { step, n, start, end, dt } = meta;
     const cnt = end - start;
-    const view = new Float32Array(buffer);
+    const view = new Float32Array(buf);
 
     const x = view.subarray(0, n);
     const y = view.subarray(n, 2 * n);
@@ -68,8 +71,42 @@ self.onmessage = function (e) {
     }
 
     const computeMs = performance.now() - t0;
-    self.postMessage(
-        { step, computeMs, outBuffer: out.buffer },
-        [out.buffer]
-    );
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "step_done", step, compute_ms: computeMs }));
+        ws.send(out.buffer);
+    }
+}
+
+self.onmessage = function (e) {
+    const msg = e.data;
+    if (msg.type === "connect") {
+        ws = new WebSocket(msg.wsUrl);
+        ws.binaryType = "arraybuffer";
+
+        ws.onopen = () => {
+            ws.send(JSON.stringify({ type: "register", device: msg.deviceType }));
+        };
+
+        ws.onmessage = (event) => {
+            if (typeof event.data === "string") {
+                pendingMeta = JSON.parse(event.data);
+            } else if (pendingMeta) {
+                const meta = pendingMeta;
+                pendingMeta = null;
+                const buf = event.data;
+
+                // Send a copy of positions to UI for 3D rendering
+                const posCopy = buf.slice(0, meta.metrics.n * 3 * 4);
+                self.postMessage({ type: "frame", meta, posBuffer: posCopy }, [posCopy]);
+
+                if (meta.type === "step") {
+                    computeStep(meta, buf);
+                }
+            }
+        };
+    } else if (msg.type === "control") {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify(msg.payload));
+        }
+    }
 };

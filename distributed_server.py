@@ -194,32 +194,35 @@ class SimulationCoordinator:
         self.vz = [0.0] * n
         self.mass = [0.0] * n
 
-        # Initialize a gravitationally bound rotating galaxy around a massive core
+        # Initialize two colliding rotating star clusters (binary galaxy merger)
         g_const = 6.67430e-11
-        core_mass = 5.0e24
+        half = n // 2
+        cluster_mass = 2.5e24
+        centers = [(-4.5e5, 0.0, 0.0, 0.0, 1.4e4, 0.0), (4.5e5, 0.0, 0.0, 0.0, -1.4e4, 0.0)]
 
-        # Body 0: central massive core
-        self.x[0] = 0.0
-        self.y[0] = 0.0
-        self.z[0] = 0.0
-        self.vx[0] = 0.0
-        self.vy[0] = 0.0
-        self.vz[0] = 0.0
-        self.mass[0] = core_mass
+        for i in range(n):
+            c_idx = 0 if i < half else 1
+            cx, cy, cz, cvx, cvy, cvz = centers[c_idx]
+            local_i = i if i < half else i - half
 
-        for i in range(1, n):
-            radius = rng.uniform(1.0e5, 9.0e5)
-            theta = rng.uniform(0.0, 2.0 * math.pi)
-            phi = rng.uniform(-0.18, 0.18)
-            self.x[i] = radius * math.cos(theta) * math.cos(phi)
-            self.y[i] = radius * math.sin(theta) * math.cos(phi)
-            self.z[i] = radius * math.sin(phi)
-            # Circular orbital speed v = sqrt(G * M_core / r)
-            v_orbit = math.sqrt((g_const * core_mass) / radius) * rng.uniform(0.92, 1.05)
-            self.vx[i] = -v_orbit * math.sin(theta)
-            self.vy[i] = v_orbit * math.cos(theta)
-            self.vz[i] = rng.uniform(-0.05, 0.05) * v_orbit
-            self.mass[i] = rng.uniform(1.0e18, 1.0e20)
+            if local_i == 0:
+                self.x[i], self.y[i], self.z[i] = cx, cy, cz
+                self.vx[i], self.vy[i], self.vz[i] = cvx, cvy, cvz
+                self.mass[i] = cluster_mass
+            else:
+                radius = rng.uniform(4.0e4, 3.8e5)
+                theta = rng.uniform(0.0, 2.0 * math.pi)
+                phi = rng.uniform(-0.22, 0.22)
+                self.x[i] = cx + radius * math.cos(theta) * math.cos(phi)
+                self.y[i] = cy + radius * math.sin(theta) * math.cos(phi)
+                self.z[i] = cz + radius * math.sin(phi)
+
+                v_orbit = math.sqrt((g_const * cluster_mass) / radius) * rng.uniform(0.9, 1.05)
+                sign = 1.0 if c_idx == 0 else -1.0
+                self.vx[i] = cvx - sign * v_orbit * math.sin(theta)
+                self.vy[i] = cvy + sign * v_orbit * math.cos(theta)
+                self.vz[i] = cvz + rng.uniform(-0.08, 0.08) * v_orbit
+                self.mass[i] = rng.uniform(1.0e18, 1.0e20)
 
     def compute_partitions(self) -> List[Tuple[int, int, int]]:
         node_ids = sorted(self.nodes.keys())
@@ -366,12 +369,8 @@ class SimulationCoordinator:
                     self.last_step_ms = elapsed_ms
                     self.step += 1
                     self.step_history.append(elapsed_ms)
-                    if len(parts) == 1:
-                        if self.baseline_ms is None:
-                            self.baseline_ms = elapsed_ms
-                        else:
-                            # Smooth 1-node baseline
-                            self.baseline_ms = 0.7 * self.baseline_ms + 0.3 * elapsed_ms
+                    if len(parts) == 1 and self.baseline_ms is None:
+                        self.baseline_ms = elapsed_ms
 
             await asyncio.sleep(0.005)
 
