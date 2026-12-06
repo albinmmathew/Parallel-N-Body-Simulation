@@ -161,7 +161,10 @@ class SimulationCoordinator:
         self.nodes: Dict[int, WebSocketConn] = {}
 
         self.baseline_ms: Optional[float] = None
+        self._baseline_samples: List[float] = []
+        self._one_node_steps: int = 0
         self.last_step_ms: float = 0.0
+        self.last_step_k: int = 0
         self.step_history: List[float] = []
 
         self._step_lock = asyncio.Lock()
@@ -182,7 +185,10 @@ class SimulationCoordinator:
         self.seed = seed
         self.step = 0
         self.baseline_ms = None
+        self._baseline_samples.clear()
+        self._one_node_steps = 0
         self.last_step_ms = 0.0
+        self.last_step_k = 0
         self.step_history.clear()
 
         rng = random.Random(seed)
@@ -245,9 +251,12 @@ class SimulationCoordinator:
         k = len(parts)
         speedup = 1.0
         efficiency = 100.0
-        if self.baseline_ms and self.last_step_ms > 0:
+        if k == 1:
+            speedup = 1.0
+            efficiency = 100.0
+        elif self.baseline_ms and self.last_step_ms > 0 and self.last_step_k == k:
             speedup = self.baseline_ms / self.last_step_ms
-            efficiency = (speedup / max(k, 1)) * 100.0
+            efficiency = min(100.0, (speedup / k) * 100.0)
 
         node_list = []
         part_map = {nid: (s, e) for nid, s, e in parts}
@@ -367,10 +376,16 @@ class SimulationCoordinator:
 
                     elapsed_ms = (time.perf_counter() - t0) * 1000.0
                     self.last_step_ms = elapsed_ms
+                    self.last_step_k = len(parts)
                     self.step += 1
                     self.step_history.append(elapsed_ms)
                     if len(parts) == 1 and self.baseline_ms is None:
-                        self.baseline_ms = elapsed_ms
+                        self._one_node_steps += 1
+                        # Skip first 2 JIT warm-up steps, then average next 3 steps
+                        if self._one_node_steps >= 3:
+                            self._baseline_samples.append(elapsed_ms)
+                            if len(self._baseline_samples) >= 3:
+                                self.baseline_ms = sum(self._baseline_samples) / len(self._baseline_samples)
 
             await asyncio.sleep(0.005)
 
@@ -467,6 +482,8 @@ async def handle_client(
                             await coord.broadcast_snapshot()
                         elif action == "clear_baseline":
                             coord.baseline_ms = None
+                            coord._baseline_samples.clear()
+                            coord._one_node_steps = 0
                             await coord.broadcast_snapshot()
                         await coord.broadcast_snapshot()
                     elif mtype == "step_done":
