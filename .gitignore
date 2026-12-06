@@ -1,0 +1,24 @@
+# Compiled binaries and object files
+*.exe
+*.o
+*.out
+nbody_seq
+nbody_omp
+nbody_mpi
+
+# Python / Matplotlib (for visualization & analysis)
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Generated simulation outputs & logs
+output/
+*.csv
+*.log
+*.tmp
+
+# Editor & OS files
+.vscode/
+.DS_Store
+Thumbs.db
