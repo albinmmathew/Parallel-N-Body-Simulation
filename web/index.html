@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Distributed 3D/VR N-Body Simulation</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: #070b14;
+            color: #e2e8f0;
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+            overflow: hidden;
+        }
+        #canvas-wrap {
+            position: fixed;
+            inset: 0;
+        }
+        .hud {
+            position: fixed;
+            top: 14px;
+            left: 14px;
+            width: 340px;
+            max-width: calc(100vw - 28px);
+            background: rgba(12, 18, 32, 0.84);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            border-radius: 12px;
+            padding: 14px;
+            z-index: 10;
+            font-size: 13px;
+        }
+        .hud h1 {
+            font-size: 15px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            color: #f8fafc;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .badge {
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(56, 189, 248, 0.15);
+            color: #38bdf8;
+            border: 1px solid rgba(56, 189, 248, 0.35);
+        }
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .metric-card {
+            background: rgba(30, 41, 59, 0.7);
+            border-radius: 8px;
+            padding: 8px;
+        }
+        .metric-label {
+            font-size: 11px;
+            color: #94a3b8;
+        }
+        .metric-val {
+            font-size: 16px;
+            font-weight: 700;
+            color: #f8fafc;
+        }
+        .metric-val.highlight {
+            color: #4ade80;
+        }
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 10px;
+        }
+        button {
+            background: #1e293b;
+            color: #e2e8f0;
+            border: 1px solid #334155;
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        button:hover { background: #334155; }
+        button.primary {
+            background: #0284c7;
+            border-color: #0ea5e9;
+            color: #fff;
+            font-weight: 600;
+        }
+        button.primary:hover { background: #0369a1; }
+        .presets {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            margin-bottom: 10px;
+            flex-wrap: wrap;
+        }
+        .presets span { font-size: 11px; color: #94a3b8; }
+        .node-list {
+            max-height: 150px;
+            overflow-y: auto;
+            margin-bottom: 8px;
+        }
+        .node-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 5px 6px;
+            border-radius: 6px;
+            background: rgba(15, 23, 42, 0.65);
+            margin-bottom: 4px;
+            font-size: 12px;
+        }
+        .node-left {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        #sparkline {
+            width: 100%;
+            height: 54px;
+            background: rgba(15, 23, 42, 0.7);
+            border-radius: 6px;
+            display: block;
+        }
+        .hint {
+            margin-top: 6px;
+            font-size: 11px;
+            color: #64748b;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-wrap"></div>
+
+    <div class="hud">
+        <h1>
+            <span>Parallel N-Body 3D</span>
+            <span class="badge" id="my-badge">Connecting...</span>
+        </h1>
+
+        <div class="metrics-grid">
+            <div class="metric-card">
+                <div class="metric-label">Active Nodes</div>
+                <div class="metric-val" id="m-nodes">0</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-label">Speedup (vs 1-Node)</div>
+                <div class="metric-val highlight" id="m-speedup">1.00x</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-label">Step Time</div>
+                <div class="metric-val" id="m-stepms">0.0 ms</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-label">1-Node Baseline</div>
+                <div class="metric-val" id="m-base">--</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-label">Bodies / Step</div>
+                <div class="metric-val" id="m-n-step">2000 / 0</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-label">Efficiency</div>
+                <div class="metric-val" id="m-eff">100.0%</div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button class="primary" id="btn-toggle">Start</button>
+            <button id="btn-reset">Reset</button>
+            <button id="btn-baseline">Re-measure T1</button>
+            <button id="btn-vr" style="display:none;">Enter VR</button>
+        </div>
+
+        <div class="presets">
+            <span>Bodies (N):</span>
+            <button onclick="setBodies(2000)">2k</button>
+            <button onclick="setBodies(5000)">5k</button>
+            <button onclick="setBodies(10000)">10k</button>
+            <button onclick="setBodies(20000)">20k</button>
+        </div>
+
+        <div class="node-list" id="node-list"></div>
+        <canvas id="sparkline" width="310" height="54"></canvas>
+        <div class="hint">Drag to rotate 3D view &bull; Scroll to zoom &bull; Open URL on more devices to add nodes</div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    <script>
+        const deviceType = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "Mobile" : "Desktop";
+        const worker = new Worker("worker.js");
+
+        // --- Three.js 3D Scene ---
+        const wrap = document.getElementById("canvas-wrap");
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.xr.enabled = true;
+        wrap.appendChild(renderer.domElement);
+
+        // Optional WebXR VR button if headset/browser supports it
+        if (navigator.xr) {
+            navigator.xr.isSessionSupported("immersive-vr").then((supported) => {
+                if (supported) {
+                    const vrBtn = document.getElementById("btn-vr");
+                    vrBtn.style.display = "inline-block";
+                    vrBtn.onclick = async () => {
+                        const session = await navigator.xr.requestSession("immersive-vr", {
+                            optionalFeatures: ["local-floor"]
+                        });
+                        renderer.xr.setSession(session);
+                    };
+                }
+            }).catch(() => {});
+        }
+
+        // Orbit controls (lightweight built-in mouse/touch)
+        let camDist = 3.2, theta = 0.6, phi = 1.1;
+        let dragging = false, lastX = 0, lastY = 0;
+
+        function updateCamera() {
+            camera.position.set(
+                camDist * Math.sin(phi) * Math.cos(theta),
+                camDist * Math.cos(phi),
+                camDist * Math.sin(phi) * Math.sin(theta)
+            );
+            camera.lookAt(0, 0, 0);
+        }
+        updateCamera();
+
+        renderer.domElement.addEventListener("pointerdown", (e) => {
+            dragging = true; lastX = e.clientX; lastY = e.clientY;
+        });
+        window.addEventListener("pointerup", () => { dragging = false; });
+        window.addEventListener("pointermove", (e) => {
+            if (!dragging) return;
+            theta -= (e.clientX - lastX) * 0.007;
+            phi = Math.max(0.1, Math.min(Math.PI - 0.1, phi - (e.clientY - lastY) * 0.007));
+            lastX = e.clientX; lastY = e.clientY;
+            updateCamera();
+        });
+        renderer.domElement.addEventListener("wheel", (e) => {
+            camDist = Math.max(0.8, Math.min(12.0, camDist + e.deltaY * 0.002));
+            updateCamera();
+        }, { passive: true });
+
+        window.addEventListener("resize", () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        let geometry = new THREE.BufferGeometry();
+        let material = new THREE.PointsMaterial({ size: 0.025, vertexColors: true });
+        let points = new THREE.Points(geometry, material);
+        scene.add(points);
+
+        function ensureGeometry(n) {
+            const posAttr = geometry.getAttribute("position");
+            if (!posAttr || posAttr.count !== n) {
+                geometry.dispose();
+                geometry = new THREE.BufferGeometry();
+                geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+                geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+                points.geometry = geometry;
+            }
+        }
+
+        function updateParticles(n, xArr, yArr, zArr, nodes) {
+            ensureGeometry(n);
+            const pos = geometry.getAttribute("position").array;
+            const col = geometry.getAttribute("color").array;
+            const scale = 1.0 / 1.0e6;
+
+            for (let i = 0; i < n; i++) {
+                pos[3 * i] = xArr[i] * scale;
+                pos[3 * i + 1] = zArr[i] * scale;
+                pos[3 * i + 2] = yArr[i] * scale;
+            }
+
+            if (nodes && nodes.length > 0) {
+                for (const nd of nodes) {
+                    const c = new THREE.Color(nd.color);
+                    for (let i = nd.start; i < nd.end; i++) {
+                        col[3 * i] = c.r;
+                        col[3 * i + 1] = c.g;
+                        col[3 * i + 2] = c.b;
+                    }
+                }
+            }
+            geometry.attributes.position.needsUpdate = true;
+            geometry.attributes.color.needsUpdate = true;
+        }
+
+        renderer.setAnimationLoop(() => {
+            renderer.render(scene, camera);
+        });
+
+        // --- HUD & Sparkline ---
+        const sparkCanvas = document.getElementById("sparkline");
+        const sparkCtx = sparkCanvas.getContext("2d");
+
+        function drawSparkline(history) {
+            const w = sparkCanvas.width, h = sparkCanvas.height;
+            sparkCtx.clearRect(0, 0, w, h);
+            if (!history || history.length < 2) return;
+            const maxV = Math.max(...history, 1);
+            sparkCtx.strokeStyle = "#38bdf8";
+            sparkCtx.lineWidth = 2;
+            sparkCtx.beginPath();
+            history.forEach((v, idx) => {
+                const px = (idx / (history.length - 1)) * (w - 8) + 4;
+                const py = h - 6 - (v / maxV) * (h - 12);
+                if (idx === 0) sparkCtx.moveTo(px, py);
+                else sparkCtx.lineTo(px, py);
+            });
+            sparkCtx.stroke();
+        }
+
+        let currentN = 2000;
+        let isRunning = false;
+
+        function updateHUD(yourId, metrics) {
+            currentN = metrics.n;
+            isRunning = metrics.running;
+            document.getElementById("btn-toggle").textContent = isRunning ? "Pause" : "Start";
+
+            const me = metrics.nodes.find((nd) => nd.id === yourId);
+            const badge = document.getElementById("my-badge");
+            if (me) {
+                badge.textContent = me.label;
+                badge.style.color = me.color;
+                badge.style.borderColor = me.color;
+            }
+
+            document.getElementById("m-nodes").textContent = metrics.node_count;
+            document.getElementById("m-speedup").textContent = `${metrics.speedup.toFixed(2)}x`;
+            document.getElementById("m-stepms").textContent = `${metrics.step_ms.toFixed(1)} ms`;
+            document.getElementById("m-base").textContent =
+                metrics.baseline_ms !== null ? `${metrics.baseline_ms.toFixed(1)} ms` : "Need 1-node run";
+            document.getElementById("m-n-step").textContent = `${metrics.n} / ${metrics.step}`;
+            document.getElementById("m-eff").textContent = `${metrics.efficiency.toFixed(1)}%`;
+
+            const listEl = document.getElementById("node-list");
+            listEl.innerHTML = metrics.nodes.map((nd) => `
+                <div class="node-row">
+                    <div class="node-left">
+                        <span class="dot" style="background:${nd.color}"></span>
+                        <span>${nd.label}</span>
+                    </div>
+                    <span>${nd.count} bodies | ${nd.compute_ms.toFixed(1)} ms</span>
+                </div>
+            `).join("");
+
+            drawSparkline(metrics.history);
+        }
+
+        // --- WebSocket & Worker Coordination ---
+        const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
+        const ws = new WebSocket(`${wsProto}//${location.host}/ws`);
+        ws.binaryType = "arraybuffer";
+
+        let pendingMeta = null;
+
+        ws.onopen = () => {
+            ws.send(JSON.stringify({ type: "register", device: deviceType }));
+        };
+
+        ws.onmessage = (event) => {
+            if (typeof event.data === "string") {
+                pendingMeta = JSON.parse(event.data);
+                if (pendingMeta.metrics) {
+                    updateHUD(pendingMeta.your_id, pendingMeta.metrics);
+                }
+            } else if (pendingMeta) {
+                const meta = pendingMeta;
+                pendingMeta = null;
+                const buf = event.data;
+                const view = new Float32Array(buf);
+                const n = meta.metrics.n;
+
+                const x = view.subarray(0, n);
+                const y = view.subarray(n, 2 * n);
+                const z = view.subarray(2 * n, 3 * n);
+                updateParticles(n, x, y, z, meta.metrics.nodes);
+
+                if (meta.type === "step") {
+                    worker.postMessage(
+                        {
+                            step: meta.step,
+                            n: meta.n,
+                            start: meta.start,
+                            end: meta.end,
+                            dt: meta.dt,
+                            buffer: buf
+                        },
+                        [buf]
+                    );
+                }
+            }
+        };
+
+        worker.onmessage = (e) => {
+            const { step, computeMs, outBuffer } = e.data;
+            if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: "step_done", step, compute_ms: computeMs }));
+                ws.send(outBuffer);
+            }
+        };
+
+        function sendControl(action, extra = {}) {
+            if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: "control", action, ...extra }));
+            }
+        }
+
+        document.getElementById("btn-toggle").onclick = () => {
+            sendControl(isRunning ? "pause" : "start");
+        };
+        document.getElementById("btn-reset").onclick = () => {
+            sendControl("reset", { n: currentN });
+        };
+        document.getElementById("btn-baseline").onclick = () => {
+            sendControl("clear_baseline");
+        };
+        window.setBodies = (n) => {
+            sendControl("set_n", { n });
+        };
+    </script>
+</body>
+</html>
